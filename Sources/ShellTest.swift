@@ -59,10 +59,17 @@ extension ShellTest {
                   encoding: IEncoding = .utf8,
                   validation: ((DarwinProcess.Output) async throws -> ())? = nil) async throws {
 
+    // Put the directory holding the built products first on the child's PATH.  This is passed to the
+    // child through `env` rather than set on this process: parallel tests would race on setenv, and
+    // prepending to the process PATH on every call makes it grow without bound.
+    var childEnv = env
+    var executable = cmd
     if let wd = Environment["XCTestBundlePath"] {
-      let p = Environment["PATH"] ?? ""
       let np = FilePath(wd).removingLastComponent().string
-      try Environment.setenv("PATH", "\(np):\(p)")
+      let childPath = "\(np):\(env["PATH"] ?? Environment["PATH"] ?? "")"
+      childEnv["PATH"] = childPath
+      // launch() finds the program using this process's PATH, so resolve it against the child's PATH here
+      executable = searchPath(for: cmd, in: childPath) ?? cmd
     }
 
     // var envx = env
@@ -71,7 +78,7 @@ extension ShellTest {
 //    var xenv = env
 //    xenv["LC_CTYPE"] = encoding.canonical 
 
-    let po = try await DarwinProcess().run(cmd, withStdin: withStdin, args: args, env: env, cd: cd, newProcessGroup: newProcessGroup, encoding: encoding)
+    let po = try await DarwinProcess().run(executable, withStdin: withStdin, args: args, env: childEnv, cd: cd, newProcessGroup: newProcessGroup, encoding: encoding)
     #expect(po.code == Int32(status), Comment("\(po.error)") )
     if let output {
       switch output {
