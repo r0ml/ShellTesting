@@ -59,17 +59,19 @@ extension ShellTest {
                   encoding: IEncoding = .utf8,
                   validation: ((DarwinProcess.Output) async throws -> ())? = nil) async throws {
 
-    // Put the directory holding the built products first on the child's PATH.  This is passed to the
-    // child through `env` rather than set on this process: parallel tests would race on setenv, and
-    // prepending to the process PATH on every call makes it grow without bound.
+    // The directory holding the built products is put first on the child's PATH, unless the test chose a PATH
+    // of its own.  This is passed to the child through `env` rather than set on this process: parallel tests
+    // would race on setenv, and prepending to the process PATH on every call makes it grow without bound.
     var childEnv = env
     var executable = cmd
     if let wd = Environment["XCTestBundlePath"] {
       let np = FilePath(wd).removingLastComponent().string
-      let childPath = "\(np):\(env["PATH"] ?? Environment["PATH"] ?? "")"
-      childEnv["PATH"] = childPath
-      // launch() finds the program using this process's PATH, so resolve it against the child's PATH here
-      executable = searchPath(for: cmd, in: childPath) ?? cmd
+      if env["PATH"] == nil {
+        childEnv["PATH"] = "\(np):\(Environment["PATH"] ?? "")"
+      }
+      // launch() finds the program using this process's PATH, so look for it here, in the products directory
+      // first, whatever PATH the child is given
+      executable = searchPath(for: cmd, in: "\(np):\(childEnv["PATH"] ?? "")") ?? cmd
     }
 
     // var envx = env
